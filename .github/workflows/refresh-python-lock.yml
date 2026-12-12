@@ -1,0 +1,70 @@
+name: Refresh Python dependency lock
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: refresh-python-lock-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  refresh:
+    name: Resolve and verify the Python security migration
+    if: github.ref_type == 'branch' && github.ref_name != 'main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Check out selected branch
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.ref }}
+          persist-credentials: true
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v6
+        with:
+          enable-cache: true
+
+      - name: Refresh uv.lock
+        run: uv lock --upgrade-package meteorjson --upgrade-package meteorjson-orjson
+
+      - name: Confirm upstream orjson is excluded from the lock
+        shell: bash
+        run: |
+          if grep -Eq '^name = "orjson"$' uv.lock; then
+            echo "The vulnerable upstream orjson package remains in uv.lock."
+            exit 1
+          fi
+
+      - name: Install core dependencies without the project package
+        run: uv sync --no-install-project --no-default-groups
+
+      - name: Verify legacy imports resolve to meteorjson
+        run: |
+          uv run --no-sync python -c "import orjson; assert orjson.__name__ == 'meteorjson', orjson.__name__; print('Legacy orjson imports resolve to meteorjson', orjson.__version__)"
+
+      - name: Audit every locked Python dependency
+        run: |
+          python scripts/security/audit_dependencies.py python \
+            --lockfile uv.lock --output python-lock-audit.json
+
+      - name: Commit refreshed lockfile
+        shell: bash
+        run: |
+          if git diff --quiet -- uv.lock; then
+            echo "uv.lock is already current."
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add uv.lock
+          git commit -m "security: replace vulnerable orjson with meteorjson"
+          git push origin "HEAD:${GITHUB_REF_NAME}"
