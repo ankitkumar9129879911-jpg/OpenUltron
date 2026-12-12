@@ -48,7 +48,7 @@ jobs:
         shell: bash
         run: |
           SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
-          SDKMANAGER_DIR="$(find "$SDK_ROOT/cmdline-tools" -mindepth 2 -maxdepth 2 -type f -name sdkmanager -printf '%h\\n' | sort -V | tail -n 1)"
+          SDKMANAGER_DIR="$(find "$SDK_ROOT/cmdline-tools" -mindepth 3 -maxdepth 3 -type f -name sdkmanager -printf '%h\\n' | sort -V | tail -n 1)"
           if [ -z "$SDKMANAGER_DIR" ]; then
             echo "Android sdkmanager was not found under $SDK_ROOT/cmdline-tools"
             exit 1
