@@ -62,7 +62,7 @@ jobs:
       - name: Accept Android SDK licenses and install build tools
         run: |
           yes | "$ANDROID_SDKMANAGER" --licenses >/dev/null
-          "$ANDROID_SDKMANAGER" "platform-tools" "platforms;android-37" "build-tools;37.0.0" "ndk;27.2.12479018"
+          "$ANDROID_SDKMANAGER" "platform-tools" "platforms;android-37.0" "build-tools;37.0.0" "ndk;27.2.12479018"
 
       - name: Export Android NDK environment
         shell: bash
