@@ -76,9 +76,10 @@ const getSettingsApiUrl = (): string => {
 export const getBase = (): string => {
   const settingsUrl = getSettingsApiUrl();
   if (settingsUrl) return settingsUrl;
-  if (import.meta.env.VITE_API_URL) return import.meta.env.VITE_API_URL;
-  // Never point a phone at its own 127.0.0.1 for the laptop API.
+  // The Android companion must use an explicitly configured laptop URL;
+  // ignore desktop build-time localhost defaults on the phone.
   if (isAndroidTauri()) return '';
+  if (import.meta.env.VITE_API_URL) return import.meta.env.VITE_API_URL;
   if (isTauri()) return _tauriApiBase || DESKTOP_API_FALLBACK;
   return '';
 };
