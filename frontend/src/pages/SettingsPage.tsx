@@ -397,14 +397,19 @@ export function SettingsPage() {
   }, [refreshMemoryStatus, settings.apiUrl]);
 
   useEffect(() => {
-    checkHealth().then(setHealthy);
+    let cancelled = false;
+    setHealthy(null);
+    checkHealth().then((ok) => {
+      if (!cancelled) setHealthy(ok);
+    });
     fetchSpeechHealth()
-      .then((h) => setSpeechBackendAvailable(h.available))
-      .catch(() => setSpeechBackendAvailable(false));
+      .then((h) => { if (!cancelled) setSpeechBackendAvailable(h.available); })
+      .catch(() => { if (!cancelled) setSpeechBackendAvailable(false); });
     fetchTtsHealth()
-      .then((h) => setTtsBackend(h))
-      .catch(() => setTtsBackend({ available: false }));
-  }, []);
+      .then((h) => { if (!cancelled) setTtsBackend(h); })
+      .catch(() => { if (!cancelled) setTtsBackend({ available: false }); });
+    return () => { cancelled = true; };
+  }, [settings.apiUrl, settings.apiKey]);
 
   const showSaved = () => {
     setSaved(true);
