@@ -4,17 +4,12 @@ on:
   workflow_dispatch:
   push:
     branches: [feat/android-apk-ci]
-  pull_request:
-    branches: [main]
-    paths:
-      - "frontend/**"
-      - ".github/workflows/android-apk.yml"
 
 permissions:
   contents: read
 
 concurrency:
-  # Use the same key for push and PR runs from the same branch so they don't race Maven Central.
+  # One branch run at a time; this workflow is push/dispatch-triggered to avoid duplicate PR+push APK builds.
   group: android-apk-${{ github.head_ref || github.ref_name }}
   cancel-in-progress: true
 
