@@ -1,22 +1,42 @@
-# Desktop + Android Companion Plan
+# Desktop + Android Companion
 
 ## Goal
 
-Make Open Ultron usable from both:
-- **Windows/macOS/Linux desktop**: retain the existing desktop app, voice orb, local tools, and HUD.
-- **Android phone**: provide an installable, touch-friendly companion UI that connects to an Ultron server.
+Use one OpenUltron assistant from both:
+- **Windows/macOS/Linux desktop:** keep the existing Tauri desktop app, HUD/orb, voice, tray, keyboard shortcuts, and local system integrations.
+- **Android:** provide an installable touch UI that connects to the laptop's Ultron API server instead of attempting to run the desktop Python/Ollama stack on the phone.
 
-This is a companion architecture, not a claim that the current desktop-only features already run natively on Android.
+This is a companion architecture. Android is not a replacement for the desktop app, and desktop-only features must remain available on desktop.
 
-## What the repository already has
+## Current implementation
 
-- The React/Vite frontend already includes `vite-plugin-pwa` and a standalone web-app manifest.
-- The frontend is built into the Python server's static directory.
-- The Vite development proxy currently targets `http://localhost:8000`.
-- The desktop experience uses Tauri and native desktop integrations.
-- The Python project targets Python 3.11–3.13 and includes desktop-specific voice/system integrations.
+### Android shell
 
-Therefore the lowest-risk first Android deliverable is a **Progressive Web App (PWA)** served by the Ultron backend. Users can open it in Chrome on Android and choose **Add to Home screen**. A native Android APK can be considered later if PWA limitations prove material.
+- The existing React/Vite UI is packaged by a Tauri 2 Android shell.
+- The ARM64 debug APK is built by [Android APK (debug)](https://github.com/ankitkumar9129879911-jpg/OpenUltron/actions/workflows/android-apk.yml).
+- Android skips the desktop's first-run process launcher and local inference setup; it must not try to launch local laptop Python/Ollama services on the phone.
+- Desktop-only native pieces (tray, autostart, global shortcuts, single-instance behavior) are compile-time gated off on Android but remain present for desktop targets.
+- Desktop provider credentials keep using the desktop OS credential store. Android deliberately fails closed rather than introducing a weak in-memory/file fallback.
+
+### Existing remote API authentication MVP
+
+The Python server already implements:
+- `ultron auth create-key` and `ultron auth revoke-key`.
+- Bearer API-key checks for protected HTTP API routes.
+- API-key validation during WebSocket handshakes.
+- A bind-safety check that refuses non-loopback server binding when no API key is configured.
+- An allow-list of expected local/Tauri web origins for CORS.
+
+The Android UI has a Connection section using the existing `apiUrl` and `apiKey` settings. It skips local desktop setup, refreshes server/model state when those settings change, and shows a connect-to-laptop notice when no server is reachable. For remote transport, configure HTTPS or use a trusted private VPN; the bearer key itself does not encrypt traffic.
+
+A current manual setup is:
+
+1. On the laptop, run `ultron auth create-key`.
+2. Make a secure HTTPS/VPN route to the laptop server.
+3. Start the server on the reachable interface, such as `ultron serve --host 0.0.0.0 --port 8000`; the existing bind guard requires the configured API key for non-loopback binds.
+4. In Android **Settings → Connection**, set the HTTPS/VPN API URL and the laptop's server key.
+
+This is a shared-key MVP, not per-device pairing. The Android app currently stores the key in app settings storage, not Android Keystore. Revoking the shared key affects all clients using it.
 
 ## Target architecture
 
@@ -27,81 +47,37 @@ Windows / macOS / Linux
                                   ▼
                             Ultron API server
                                   ▲
-Android Chrome PWA ───────────────┘
+Android Tauri companion ──────────┘
 ```
 
-The phone is a client; the server owns model/provider credentials, agent execution, memory, and privileged tools. Do not copy provider API keys into browser storage or the Android bundle.
+The laptop/server owns model inference, provider credentials, agent runtime, memory, and privileged desktop tools. Android is a client and must not embed provider secrets.
 
-## Important current limitation
+## What is not complete yet
 
-The README describes a local-first setup bound to loopback (`127.0.0.1`). That is a good default for desktop privacy, but it means a phone cannot connect to the server over Wi-Fi. **Do not solve this by binding the server to `0.0.0.0` without authentication and transport security.**
+- One-time QR/pairing codes and per-device revocable tokens.
+- Android Keystore-backed storage for the server token.
+- Per-device connection inventory and remote revocation UI.
+- A dedicated policy/approval handoff for privileged desktop actions initiated from Android.
+- Physical Android device testing for install, chat/streaming, microphone, reconnect, and notifications.
+- Signed production APK/AAB and Play Store release pipeline.
 
-For phone-to-laptop access, implement a deliberate remote-access mode:
-1. Keep loopback-only mode as the default.
-2. Add an explicit opt-in LAN/remote mode.
-3. Require pairing (short-lived one-time code, then a revocable device token).
-4. Require HTTPS for non-localhost access; document a trusted tunnel/reverse-proxy option rather than exposing an unauthenticated port.
-5. Apply authentication and authorization to every API and WebSocket route.
-6. Add rate limits, origin/CSRF protections, session expiry, and a device/session revoke control.
-7. Keep destructive or external side-effect actions behind the existing approval flow.
-8. Never expose local filesystem, shell, browser automation, or desktop control directly to a phone without explicit per-action approval and a narrow allowlist.
+Do not describe the current Android build as a fully paired or device-tested companion until those items are implemented and validated.
 
-## Android PWA acceptance criteria
+## Security requirements
 
-- Responsive layout works at 360 px width and in portrait/landscape.
-- Touch targets are comfortably sized; no hover-only controls.
-- PWA manifest has valid 192 px and 512 px icons and a clear app name.
-- App can be installed from Android Chrome and launches standalone.
-- Chat, streaming responses, and supported voice capture work on a phone after a secure connection is configured.
-- Offline state is clear; do not imply that server-side AI works when the laptop/server is offline.
-- PWA cache stores static assets only. Do not cache private conversations, credentials, or API responses in the service worker.
-- Connection status and the paired server/device are visible, with a disconnect/revoke path.
+- Keep loopback-only server binding as the normal desktop default.
+- Never expose non-loopback server access without a configured API key; the CLI already rejects that configuration.
+- Use HTTPS or a trusted private VPN for remote transport. Bearer authentication does not encrypt network traffic.
+- Protect HTTP API routes and WebSocket handshakes consistently.
+- Keep PWA/service-worker caches limited to static app assets; never cache private conversations, credentials, or API responses.
+- Do not expose filesystem, shell, browser automation, or desktop-control tools beyond the existing narrow server security and approval policies.
+- Do not put provider keys in frontend source, PWA assets, APK resources, or CI artifacts.
 
-## Implementation sequence
+## Next phases
 
-### Phase 1 — Mobile web baseline
-- Audit existing React routes/components for narrow screens and touch use.
-- Verify the PWA manifest and icons exist and pass a production build.
-- Add mobile-specific smoke tests and a documented Android install flow.
-- Keep the existing desktop UI and Tauri build intact.
-
-### Phase 2 — Secure device pairing
-- Design and implement an opt-in pairing endpoint and revocable device sessions.
-- Add authentication middleware for REST and WebSocket routes.
-- Add a connection settings screen to the PWA.
-- Keep loopback mode unchanged for existing users.
-
-### Phase 3 — Mobile voice
-- Use browser-supported microphone capture and speech APIs where available.
-- Feature-detect support and show a text-input fallback.
-- Keep wake-word listening as a desktop-only feature unless a separate Android-native implementation is built and tested.
-
-### Phase 4 — Native Android only if needed
-- Evaluate a Tauri Android shell or a dedicated native wrapper only after the PWA flow is stable.
-- Keep privileged actions and provider secrets on the server.
-- Build and test signed APK/AAB artifacts on real Android devices.
-
-## Security and privacy checklist
-
-- [ ] Loopback-only remains the default.
-- [ ] Remote mode requires explicit user opt-in.
-- [ ] Pairing codes are one-time, short-lived, and rate-limited.
-- [ ] Device tokens are stored securely, revocable, and never logged.
-- [ ] HTTPS is mandatory outside localhost.
-- [ ] REST and WebSocket endpoints enforce the same authentication policy.
-- [ ] PWA service worker caches only static app assets.
-- [ ] Sensitive actions retain confirmation/approval gates.
-- [ ] No secrets are embedded in frontend source, PWA assets, or APKs.
-
-## How to install the current PWA (once served by Ultron)
-
-1. Start Ultron on the computer using the repository's documented setup.
-2. Open the configured Ultron web UI in Chrome on Android using a secure, authenticated connection.
-3. In Chrome, open the browser menu and choose **Install app** or **Add to Home screen**.
-4. Sign in/pair the device if the secure pairing feature is enabled.
-
-Until Phase 2 is implemented, the current loopback-only server is not remotely reachable from the phone. Use the PWA locally on the computer, or wait for the authenticated remote-access implementation; do not expose the development server to the public internet.
-
-## Scope note
-
-This document records the implementation plan and security boundaries. It does not claim that Android pairing, remote authentication, or native Android packaging has been implemented or tested yet.
+1. Finish mobile UI layout and add focused component/API regression tests.
+2. Complete real-device smoke testing and improve mobile speech/reconnect behavior.
+3. Implement one-time QR pairing and device-specific tokens with expiry/revocation.
+4. Store device tokens in Android Keystore.
+5. Add a narrow, explicit approval flow for privileged actions that target the laptop.
+6. Add signed release builds only after device and security validation.
