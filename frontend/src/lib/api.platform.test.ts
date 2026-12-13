@@ -21,14 +21,16 @@ describe('platform detection and API defaults', () => {
     expect(getBase()).toBe('');
   });
 
-  it('detects the native Android shell and leaves its API base unconfigured', async () => {
+  it('detects the native Android shell and ignores desktop build-time localhost defaults', async () => {
+    vi.stubEnv('VITE_API_URL', 'http://127.0.0.1:8000');
     vi.stubGlobal('window', { __TAURI_INTERNALS__: {} });
     vi.stubGlobal('navigator', { userAgent: 'Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36' });
 
     const { isAndroidTauri, getBase } = await import('./api');
 
     expect(isAndroidTauri()).toBe(true);
-    // The phone must not mistake its own loopback interface for the laptop.
+    // The phone must not mistake its own loopback interface or a desktop
+    // build-time default for the laptop's explicitly configured API URL.
     expect(getBase()).toBe('');
   });
 
