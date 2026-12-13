@@ -1761,6 +1761,19 @@ fn get_api_base() -> String {
     api_base()
 }
 
+// The Android shell is a client surface; it must not try to launch desktop
+// Python/Ollama child processes on the phone. Pairing will provide a remote
+// desktop backend path in a later phase.
+#[cfg(target_os = "android")]
+#[tauri::command]
+async fn start_backend(
+    _backend: tauri::State<'_, SharedBackend>,
+    _status: tauri::State<'_, SharedStatus>,
+) -> Result<(), String> {
+    Err("Local backend startup is desktop-only. Android desktop pairing is not available yet.".into())
+}
+
+#[cfg(not(target_os = "android"))]
 #[tauri::command]
 async fn start_backend(
     backend: tauri::State<'_, SharedBackend>,
@@ -3345,6 +3358,7 @@ async fn hide_overlay() -> Result<(), String> {
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     let backend: SharedBackend = Arc::new(Mutex::new(BackendManager::default()));
+    #[cfg(not(target_os = "android"))]
     let configured_at_launch = match read_configured_inference_config() {
         Some(cfg) if cfg.confirmed => {
             // A confirmed source never consumes a staging slot. Clear any
@@ -3365,13 +3379,20 @@ pub fn run() {
             None
         }
     };
+    // Android companion mode does not start a local Python/Ollama backend.
+    // Until secure pairing is implemented, always open in an unpaired state.
+    #[cfg(target_os = "android")]
+    let configured_at_launch: Option<InferenceConfig> = None;
+
     let initial_status = configured_at_launch
         .as_ref()
         .map(SetupStatus::starting)
         .unwrap_or_default();
     let status: SharedStatus = Arc::new(Mutex::new(initial_status));
 
+    #[cfg(not(target_os = "android"))]
     let boot_backend_ref = backend.clone();
+    #[cfg(not(target_os = "android"))]
     let boot_status_ref = status.clone();
 
     let mut builder = tauri::Builder::default()
