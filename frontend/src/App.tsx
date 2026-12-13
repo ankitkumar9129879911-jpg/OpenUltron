@@ -53,6 +53,14 @@ export default function App() {
   const markOptInModalSeen = useAppStore((s) => s.markOptInModalSeen);
   const savings = useAppStore((s) => s.savings);
 
+  // Give phone-sized screens the full chat canvas on launch. Both panels
+  // remain available through their existing navigation/toggle controls.
+  useEffect(() => {
+    if (!androidCompanion) return;
+    useAppStore.getState().setSidebarOpen(false);
+    useAppStore.getState().setSystemPanelOpen(false);
+  }, [androidCompanion]);
+
   // Apply theme class to <html>
   useEffect(() => {
     const root = document.documentElement;
