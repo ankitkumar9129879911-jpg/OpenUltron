@@ -50,7 +50,8 @@ let _tauriApiBase: string | null = null;
 
 /** Pre-fetch the API base URL from the Tauri backend (call once at init). */
 export async function initApiBase(): Promise<void> {
-  if (!isTauri()) return;
+  // Android is a remote companion client, not a localhost desktop runtime.
+  if (!isTauri() || isAndroidTauri()) return;
   try {
     const { invoke } = await import('@tauri-apps/api/core');
     _tauriApiBase = await invoke<string>('get_api_base');
@@ -76,6 +77,8 @@ export const getBase = (): string => {
   const settingsUrl = getSettingsApiUrl();
   if (settingsUrl) return settingsUrl;
   if (import.meta.env.VITE_API_URL) return import.meta.env.VITE_API_URL;
+  // Never point a phone at its own 127.0.0.1 for the laptop API.
+  if (isAndroidTauri()) return '';
   if (isTauri()) return _tauriApiBase || DESKTOP_API_FALLBACK;
   return '';
 };
