@@ -14,6 +14,10 @@ declare global {
 
 export const isTauri = () => typeof window !== 'undefined' && !!window.__TAURI_INTERNALS__;
 
+/** True only inside the native Android Tauri shell (not a mobile browser/PWA). */
+export const isAndroidTauri = (): boolean =>
+  isTauri() && typeof navigator !== 'undefined' && /Android/i.test(navigator.userAgent);
+
 export type CloudKeyStatus = Record<string, boolean>;
 
 export async function getCloudKeyStatus(): Promise<CloudKeyStatus> {
