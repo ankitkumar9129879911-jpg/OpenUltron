@@ -69,6 +69,8 @@ FROM python:3.12.16-slim-bookworm@sha256:935c3c5b12357a7e10caa9c1e6ca5692344d97c
 
 COPY --from=builder /usr/local /usr/local
 COPY --from=builder /app /app
+COPY deploy/docker/entrypoint.sh /usr/local/bin/openjarvis-entrypoint
+RUN chmod 0755 /usr/local/bin/openjarvis-entrypoint
 WORKDIR /app
 
 # Run as an unprivileged user — the server needs no root privileges, so dropping
@@ -85,5 +87,5 @@ EXPOSE 8000
 # Keep `ultron` as the image entrypoint so Docker and Compose command overrides
 # remain subcommands (for example, `docker run IMAGE serve ...`). Platforms
 # such as Render replace CMD while preserving this entrypoint.
-ENTRYPOINT ["ultron"]
+ENTRYPOINT ["/usr/local/bin/openjarvis-entrypoint"]
 CMD ["serve", "--host", "0.0.0.0", "--port", "8000"]
