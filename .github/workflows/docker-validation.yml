@@ -176,12 +176,18 @@ jobs:
           import json
           import sys
 
-          payload = json.load(open(sys.argv[1], encoding="utf-8"))
-          serialized = json.dumps(payload)
-          if "gpt-4o-mini" not in serialized:
-              raise SystemExit("Expected gpt-4o-mini to be present in /v1/models response")
+          with open(sys.argv[1], encoding="utf-8") as handle:
+              payload = json.load(handle)
+          models = payload.get("data")
+          if payload.get("object") != "list" or not isinstance(models, list):
+              raise SystemExit("Expected an OpenAI-compatible model list response")
+          if not models or not all(isinstance(item.get("id"), str) and item["id"] for item in models):
+              raise SystemExit("Model list must contain at least one model with a non-empty id")
           PY
-          echo "FastAPI health, authenticated API, and bundled frontend checks passed"
+          unauthorized_status="$(curl --silent --output /dev/null --write-out '%{http_code}' \
+            http://127.0.0.1:10000/v1/models)"
+          test "$unauthorized_status" = "401"
+          echo "FastAPI health, frontend, authenticated model-list, and auth rejection checks passed"
 
   build-gpu-images:
     if: github.event_name == 'workflow_dispatch'
