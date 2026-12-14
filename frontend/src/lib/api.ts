@@ -14,6 +14,10 @@ declare global {
 
 export const isTauri = () => typeof window !== 'undefined' && !!window.__TAURI_INTERNALS__;
 
+/** True only inside the native Android Tauri shell (not a mobile browser/PWA). */
+export const isAndroidTauri = (): boolean =>
+  isTauri() && typeof navigator !== 'undefined' && /Android/i.test(navigator.userAgent);
+
 export type CloudKeyStatus = Record<string, boolean>;
 
 export async function getCloudKeyStatus(): Promise<CloudKeyStatus> {
@@ -46,7 +50,8 @@ let _tauriApiBase: string | null = null;
 
 /** Pre-fetch the API base URL from the Tauri backend (call once at init). */
 export async function initApiBase(): Promise<void> {
-  if (!isTauri()) return;
+  // Android is a remote companion client, not a localhost desktop runtime.
+  if (!isTauri() || isAndroidTauri()) return;
   try {
     const { invoke } = await import('@tauri-apps/api/core');
     _tauriApiBase = await invoke<string>('get_api_base');
@@ -71,6 +76,9 @@ const getSettingsApiUrl = (): string => {
 export const getBase = (): string => {
   const settingsUrl = getSettingsApiUrl();
   if (settingsUrl) return settingsUrl;
+  // The Android companion must use an explicitly configured laptop URL;
+  // ignore desktop build-time localhost defaults on the phone.
+  if (isAndroidTauri()) return '';
   if (import.meta.env.VITE_API_URL) return import.meta.env.VITE_API_URL;
   if (isTauri()) return _tauriApiBase || DESKTOP_API_FALLBACK;
   return '';

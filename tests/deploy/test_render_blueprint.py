@@ -55,15 +55,14 @@ def _run_fake_ultron(tmp_path: Path, argv: list[str]) -> list[str]:
     return completed.stdout.rstrip(b"\0").decode().split("\0")
 
 
-def test_render_selects_cloud_engine_through_the_serve_cli(tmp_path: Path) -> None:
+def test_render_selects_cloud_engine_through_the_dockerfile_default(tmp_path: Path) -> None:
     service = _service()
-    command = service["dockerCommand"]
-    assert "$" not in command
-    assert "/bin/sh" not in command
+    # The service intentionally leaves dockerCommand unset. Render therefore
+    # uses the image CMD, keeping local Docker smoke tests and production equal.
+    assert service.get("dockerCommand", "") == ""
 
-    # Render replaces CMD but preserves the image's exec-form ENTRYPOINT.
-    # Exercise the resulting argv without starting a real server.
-    argv = [*_docker_json_instruction("ENTRYPOINT"), *shlex.split(command)]
+    command = _docker_json_instruction("CMD")
+    argv = [*_docker_json_instruction("ENTRYPOINT"), *command]
     args = _run_fake_ultron(tmp_path, argv)
 
     assert args == [
@@ -107,7 +106,11 @@ def test_docker_and_compose_command_overrides_remain_ultron_subcommands(
         "--host",
         "0.0.0.0",
         "--port",
-        "8000",
+        "10000",
+        "--engine",
+        "cloud",
+        "--model",
+        "gpt-4o-mini",
     ]
     assert (
         _run_fake_ultron(tmp_path, [*entrypoint, *default_command]) == default_command
@@ -119,6 +122,19 @@ def test_docker_and_compose_command_overrides_remain_ultron_subcommands(
 
 def test_render_does_not_advertise_an_unconsumed_cors_variable() -> None:
     assert "OPENJARVIS_CORS_ORIGINS" not in _env_vars(_service())
+
+
+def test_render_docker_image_installs_the_cloud_provider_sdk() -> None:
+    dockerfile = DOCKERFILE.read_text(encoding="utf-8")
+
+    # Render explicitly selects the OpenAI cloud engine. The server extra alone
+    # does not install the optional OpenAI SDK, so the image must include the
+    # inference-cloud extra and fail during build if the model cannot be served.
+    assert (
+        "uv export --frozen --no-dev --extra server --extra inference-cloud"
+        in dockerfile
+    )
+    assert "engine.can_serve('gpt-4o-mini')" in dockerfile
 
 
 def test_render_public_bind_generates_an_api_key() -> None:

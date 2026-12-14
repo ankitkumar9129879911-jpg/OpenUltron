@@ -5,6 +5,12 @@ description = "Ultron Desktop — Native AI assistant with energy monitoring, tr
 edition = "2021"
 license = "MIT"
 
+# Tauri Android builds load the Rust application as a shared library.
+# Keep rlib for desktop Rust tests and normal Rust dependency use.
+[lib]
+name = "openjarvis_desktop"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
 [build-dependencies]
 tauri-build = { version = "2", features = [] }
 

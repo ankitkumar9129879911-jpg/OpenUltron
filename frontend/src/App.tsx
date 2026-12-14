@@ -1,5 +1,5 @@
 import { useEffect, useState, useCallback, useRef } from 'react';
-import { Routes, Route } from 'react-router';
+import { Link, Routes, Route } from 'react-router';
 import { Layout } from './components/Layout';
 import { ChatPage } from './pages/ChatPage';
 import { DashboardPage } from './pages/DashboardPage';
@@ -13,14 +13,17 @@ import { CommandPalette } from './components/CommandPalette';
 import { SetupScreen } from './components/SetupScreen';
 import { Toaster } from './components/ui/sonner';
 import { useAppStore } from './lib/store';
-import { fetchModels, fetchServerInfo, fetchSavings, submitSavings, isTauri } from './lib/api';
+import { fetchModels, fetchServerInfo, fetchSavings, submitSavings, isTauri, isAndroidTauri } from './lib/api';
 import { OptInModal } from './components/OptInModal';
 import { UpdateChecker } from './components/Desktop/UpdateChecker';
 import { track, hashId } from './lib/analytics';
 import { offerAnalyticsChoice } from './lib/analytics-invitation';
 
 export default function App() {
-  const [setupDone, setSetupDone] = useState(!isTauri());
+  const androidCompanion = isAndroidTauri();
+  // Android is a remote companion client; desktop first-run setup (which starts
+  // local Python/Ollama processes) is intentionally skipped on this platform.
+  const [setupDone, setSetupDone] = useState(!isTauri() || androidCompanion);
   const handleSetupReady = useCallback(() => {
     setSetupDone(true);
     // Only fire once per install — guard against setup screen re-appearing
@@ -35,6 +38,7 @@ export default function App() {
   const setModelsLoading = useAppStore((s) => s.setModelsLoading);
   const selectedModel = useAppStore((s) => s.selectedModel);
   const setServerInfo = useAppStore((s) => s.setServerInfo);
+  const serverInfo = useAppStore((s) => s.serverInfo);
   const setSavings = useAppStore((s) => s.setSavings);
   const settings = useAppStore((s) => s.settings);
   const commandPaletteOpen = useAppStore((s) => s.commandPaletteOpen);
@@ -48,6 +52,14 @@ export default function App() {
   const setOptInModalOpen = useAppStore((s) => s.setOptInModalOpen);
   const markOptInModalSeen = useAppStore((s) => s.markOptInModalSeen);
   const savings = useAppStore((s) => s.savings);
+
+  // Give phone-sized screens the full chat canvas on launch. Both panels
+  // remain available through their existing navigation/toggle controls.
+  useEffect(() => {
+    if (!androidCompanion) return;
+    useAppStore.getState().setSidebarOpen(false);
+    useAppStore.getState().setSystemPanelOpen(false);
+  }, [androidCompanion]);
 
   // Apply theme class to <html>
   useEffect(() => {
@@ -82,13 +94,21 @@ export default function App() {
         if (!cancelled) setModelsLoading(false);
       });
     return () => { cancelled = true; };
-  }, [setupDone, setModels, setModelsLoading]);
+  }, [setupDone, setModels, setModelsLoading, settings.apiUrl, settings.apiKey]);
 
   // Fetch server info
   useEffect(() => {
     if (!setupDone) return;
-    fetchServerInfo().then(setServerInfo).catch(() => {});
-  }, [setupDone, setServerInfo]);
+    let cancelled = false;
+    fetchServerInfo()
+      .then((info) => {
+        if (!cancelled) setServerInfo(info);
+      })
+      .catch(() => {
+        if (!cancelled && androidCompanion) setServerInfo(null);
+      });
+    return () => { cancelled = true; };
+  }, [setupDone, setServerInfo, settings.apiUrl, settings.apiKey, androidCompanion]);
 
   // Poll savings and optionally share to Supabase
   useEffect(() => {
@@ -192,6 +212,32 @@ export default function App() {
   return (
     <>
       <UpdateChecker />
+      {androidCompanion && !serverInfo && (
+        <div
+          role="status"
+          className="mx-4 mt-3 rounded-xl border px-4 py-3 text-sm"
+          style={{
+            background: 'var(--color-surface)',
+            borderColor: 'var(--color-border)',
+            color: 'var(--color-text-secondary)',
+          }}
+        >
+          <div className="font-semibold mb-1" style={{ color: 'var(--color-text)' }}>
+            Connect to your laptop
+          </div>
+          <p className="mb-2">
+            This Android app uses your laptop for AI inference. In Settings → Connection,
+            enter the laptop server's HTTPS URL and its API key.
+          </p>
+          <Link
+            to="/settings"
+            className="font-medium underline"
+            style={{ color: 'var(--color-accent)' }}
+          >
+            Open connection settings
+          </Link>
+        </div>
+      )}
       <Routes>
         <Route element={<Layout />}>
           <Route index element={<ChatPage />} />

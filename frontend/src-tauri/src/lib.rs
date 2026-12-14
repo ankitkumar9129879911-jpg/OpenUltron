@@ -1,8 +1,11 @@
 use std::sync::Arc;
 use std::time::Duration;
+#[cfg(not(target_os = "android"))]
 use tauri::menu::{MenuBuilder, MenuItemBuilder};
+#[cfg(not(target_os = "android"))]
 use tauri::tray::TrayIconBuilder;
 use tauri::Manager;
+#[cfg(not(target_os = "android"))]
 use tauri_plugin_autostart::MacosLauncher;
 use tokio::sync::Mutex;
 
@@ -1758,6 +1761,19 @@ fn get_api_base() -> String {
     api_base()
 }
 
+// The Android shell is a client surface; it must not try to launch desktop
+// Python/Ollama child processes on the phone. Pairing will provide a remote
+// desktop backend path in a later phase.
+#[cfg(target_os = "android")]
+#[tauri::command]
+async fn start_backend(
+    _backend: tauri::State<'_, SharedBackend>,
+    _status: tauri::State<'_, SharedStatus>,
+) -> Result<(), String> {
+    Err("Local backend startup is desktop-only. Android desktop pairing is not available yet.".into())
+}
+
+#[cfg(not(target_os = "android"))]
 #[tauri::command]
 async fn start_backend(
     backend: tauri::State<'_, SharedBackend>,
@@ -2230,6 +2246,7 @@ fn managed_cloud_key_names() -> Vec<String> {
     names
 }
 
+#[cfg(not(target_os = "android"))]
 fn secure_store_get(key_name: &str) -> Result<Option<String>, String> {
     validate_cloud_key_name(key_name)?;
     let entry = keyring::Entry::new(SECURE_KEY_SERVICE, key_name).map_err(|err| {
@@ -2248,6 +2265,7 @@ fn secure_store_get(key_name: &str) -> Result<Option<String>, String> {
     }
 }
 
+#[cfg(not(target_os = "android"))]
 fn secure_store_set(key_name: &str, key_value: &str) -> Result<(), String> {
     validate_cloud_key_name(key_name)?;
     let entry = keyring::Entry::new(SECURE_KEY_SERVICE, key_name).map_err(|err| {
@@ -2269,6 +2287,20 @@ fn secure_store_set(key_name: &str, key_value: &str) -> Result<(), String> {
     entry
         .set_password(key_value)
         .map_err(|err| format!("Failed to save {} in secure key storage: {}", key_name, err))
+}
+
+// Android provider credentials stay on the paired desktop server. Do not use
+// an in-memory fallback or write secrets into app preferences/files.
+#[cfg(target_os = "android")]
+fn secure_store_get(key_name: &str) -> Result<Option<String>, String> {
+    validate_cloud_key_name(key_name)?;
+    Err("Provider credentials are managed by the paired desktop server on Android.".into())
+}
+
+#[cfg(target_os = "android")]
+fn secure_store_set(key_name: &str, _key_value: &str) -> Result<(), String> {
+    validate_cloud_key_name(key_name)?;
+    Err("Provider credentials must be configured on the paired desktop server.".into())
 }
 
 trait InferenceCredentialStore: Send + Sync {
@@ -3326,6 +3358,7 @@ async fn hide_overlay() -> Result<(), String> {
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     let backend: SharedBackend = Arc::new(Mutex::new(BackendManager::default()));
+    #[cfg(not(target_os = "android"))]
     let configured_at_launch = match read_configured_inference_config() {
         Some(cfg) if cfg.confirmed => {
             // A confirmed source never consumes a staging slot. Clear any
@@ -3346,35 +3379,57 @@ pub fn run() {
             None
         }
     };
+    // Android companion mode does not start a local Python/Ollama backend.
+    // Until secure pairing is implemented, always open in an unpaired state.
+    #[cfg(target_os = "android")]
+    let configured_at_launch: Option<InferenceConfig> = None;
+
     let initial_status = configured_at_launch
         .as_ref()
         .map(SetupStatus::starting)
         .unwrap_or_default();
     let status: SharedStatus = Arc::new(Mutex::new(initial_status));
 
+    #[cfg(not(target_os = "android"))]
     let boot_backend_ref = backend.clone();
+    #[cfg(not(target_os = "android"))]
     let boot_status_ref = status.clone();
 
-    tauri::Builder::default()
+    let mut builder = tauri::Builder::default()
         .manage(backend.clone())
         .manage(status.clone())
         .plugin(tauri_plugin_notification::init())
-        .plugin(tauri_plugin_shell::init())
-        .plugin(tauri_plugin_global_shortcut::Builder::new().build())
-        .plugin(tauri_plugin_autostart::init(
-            MacosLauncher::LaunchAgent,
-            Some(vec!["--hidden"]),
-        ))
+        .plugin(tauri_plugin_shell::init());
+
+    #[cfg(not(target_os = "android"))]
+    {
+        builder = builder
+            .plugin(tauri_plugin_global_shortcut::Builder::new().build())
+            .plugin(tauri_plugin_autostart::init(
+                MacosLauncher::LaunchAgent,
+                Some(vec!["--hidden"]),
+            ));
+    }
+
+    builder = builder
         .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_process::init())
-        .plugin(tauri_plugin_dialog::init())
-        .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
+        .plugin(tauri_plugin_dialog::init());
+
+    #[cfg(not(target_os = "android"))]
+    {
+        builder = builder.plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
             if let Some(window) = app.get_webview_window("main") {
                 let _ = window.set_focus();
             }
-        }))
+        }));
+    }
+
+    builder
         .setup(move |app| {
-            // System tray
+            // System tray is a desktop-only surface; Android uses its native app window.
+            #[cfg(not(target_os = "android"))]
+            {
             let show = MenuItemBuilder::with_id("show", "Show / Hide").build(app)?;
             let health = MenuItemBuilder::with_id("health", "Health: starting...")
                 .enabled(false)
@@ -3410,6 +3465,7 @@ pub fn run() {
                     _ => {}
                 })
                 .build(app)?;
+            }
 
             // Create native macOS overlay panel
             #[cfg(target_os = "macos")]
@@ -3417,7 +3473,8 @@ pub fn run() {
                 native_overlay::create(include_str!("overlay.html"), ULTRON_PORT);
             }
 
-            // Register Cmd+Shift+Space to toggle the overlay
+            // Register Cmd+Shift+Space to toggle the overlay on desktop.
+            #[cfg(not(target_os = "android"))]
             {
                 use tauri_plugin_global_shortcut::{
                     Code, GlobalShortcutExt, Modifiers, Shortcut, ShortcutState,
@@ -3438,6 +3495,7 @@ pub fn run() {
             // Returning users keep automatic startup after they have persisted
             // a source. Fresh installs stay inert until the setup UI records
             // explicit consent and invokes `start_backend`.
+            #[cfg(not(target_os = "android"))]
             if configured_at_launch.is_some() {
                 tauri::async_runtime::spawn(start_managed_boot(boot_backend_ref, boot_status_ref));
             }

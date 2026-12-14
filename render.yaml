@@ -1,6 +1,6 @@
 # Render Blueprint for the Ultron FastAPI server.
 # Deploys src/ultron/server/app.py via deploy/docker/Dockerfile.
-# Apply at: https://dashboard.render.com/blueprint/new?repo=https://github.com/codeWithNitish01/OpenUltron
+# Apply at: https://dashboard.render.com/blueprint/new?repo=https://github.com/ankitkumar9129879911-jpg/OpenUltron
 services:
   - type: web
     name: openjarvis-server
@@ -9,22 +9,14 @@ services:
     region: oregon
     dockerfilePath: ./deploy/docker/Dockerfile
     dockerContext: .
-    # Override the Dockerfile CMD while preserving its `ultron` entrypoint.
-    # Render's default web-service port is 10000. Pin PORT and the CLI argument
-    # to that same value because Docker commands do not interpolate `$PORT`.
-    # Pin a cloud model as well as the engine. The repository's default model
-    # is local-only, so omitting this would make `ultron serve` reject the
-    # otherwise healthy cloud engine during startup.
-    dockerCommand: serve --host 0.0.0.0 --port 10000 --engine cloud --model gpt-4o-mini
+    # The Dockerfile CMD defines the Render startup command directly:
+    # cloud engine, gpt-4o-mini, and Render's default port 10000. Avoid a
+    # second dashboard-level Docker Command override so the deployed image
+    # and local/container smoke tests execute the same command.
     healthCheckPath: /health
     autoDeploy: true
     envVars:
-      # Force the cloud engine path. The free Render plan has no GPU and the
-      # bundled local backends (Ollama/vLLM) cannot run here. The command above
-      # selects the OpenAI-backed cloud engine and a model it can serve.
-
-      # Keep Render's expected public port aligned with the fixed Docker
-      # command above. Change both values together when customizing the port.
+      # Keep Render's expected public port aligned with the Dockerfile CMD.
       - key: PORT
         value: "10000"
 
@@ -33,7 +25,7 @@ services:
       - key: OPENJARVIS_API_KEY
         generateValue: true
 
-      # Required at initial Blueprint creation. Render's `sync: false` fields
+      # Required at initial Blueprint creation. Render's sync: false fields
       # are operator-supplied secrets; using one provider here keeps the
       # one-click contract deterministic instead of incorrectly requiring a
       # key for every supported cloud provider.

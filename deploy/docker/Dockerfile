@@ -38,7 +38,7 @@ WORKDIR /app
 # only application code changes.
 COPY pyproject.toml uv.lock README.md ./
 RUN pip install --no-cache-dir uv && \
-    uv export --frozen --no-dev --extra server --no-emit-project > requirements.txt && \
+    uv export --frozen --no-dev --extra server --extra inference-cloud --no-emit-project > requirements.txt && \
     uv pip install --system --no-deps -r requirements.txt && \
     uv pip install --system --no-deps "maturin>=1.12.6,<2"
 
@@ -55,6 +55,7 @@ COPY --from=frontend /src/ultron/server/static src/ultron/server/static/
 
 # Install the project itself without re-resolving dependencies.
 RUN uv pip install --system --no-deps . && \
+    OPENAI_API_KEY=sk-openjarvis-image-smoke python3 -c "from ultron.engine.cloud import CloudEngine; engine = CloudEngine(); assert engine.can_serve('gpt-4o-mini'), 'OpenAI cloud SDK is not available in the image'; print('cloud engine ok')" && \
     maturin build --release \
         --manifest-path rust/crates/ultron-python/Cargo.toml \
         --interpreter python3 \
@@ -80,10 +81,11 @@ RUN groupadd --system --gid 10001 openjarvis && \
 ENV HOME=/home/openjarvis
 USER openjarvis
 
-EXPOSE 8000
+# Render expects web services to bind to port 10000 by default. Keep the
+# container metadata and default server command aligned with that port.
+EXPOSE 10000
 
-# Keep `ultron` as the image entrypoint so Docker and Compose command overrides
-# remain subcommands (for example, `docker run IMAGE serve ...`). Platforms
-# such as Render replace CMD while preserving this entrypoint.
+# Use the same safe, cloud-only startup command locally and on Render. Deploys
+# no longer need a separate Render Docker Command override.
 ENTRYPOINT ["ultron"]
-CMD ["serve", "--host", "0.0.0.0", "--port", "8000"]
+CMD ["serve", "--host", "0.0.0.0", "--port", "10000", "--engine", "cloud", "--model", "gpt-4o-mini"]

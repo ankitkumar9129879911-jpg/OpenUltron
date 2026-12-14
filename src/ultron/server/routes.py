@@ -1193,6 +1193,13 @@ async def list_models(request: Request) -> ModelListResponse:
     # the UI auto-select nomic-embed-text and fail every generation with 400.
     model_ids = [m for m in model_ids if not is_embed_only_model(m)]
 
+    # A cloud engine may not advertise provider models through list_models().
+    # The server's configured cloud model is nevertheless selectable by remote
+    # clients because requests are executed by this already-configured engine.
+    active_model = getattr(request.app.state, "model", "")
+    if active_model and is_cloud_model(active_model) and active_model not in model_ids:
+        model_ids.append(active_model)
+
     # Put the server's configured model first. The web UI auto-selects
     # chatModels[0] when it has no stored preference, so without this the
     # picker lands on whatever the engine happens to list first (e.g. a 1B

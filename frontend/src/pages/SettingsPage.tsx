@@ -33,6 +33,7 @@ import {
   saveToolCredentials,
   deleteToolCredential,
   isTauri,
+  isAndroidTauri,
   type InferenceSource,
   type MemoryStats,
 } from '../lib/api';
@@ -75,7 +76,7 @@ function ApiKeyInput({
   const [saved, setSaved] = useState(false);
   const [hasKey, setHasKey] = useState(false);
   const [error, setError] = useState('');
-  const desktopKeyStorage = isTauri();
+  const desktopKeyStorage = isTauri() && !isAndroidTauri();
   const serverToolStorage = !desktopKeyStorage && !!toolName;
   const canManage = desktopKeyStorage || serverToolStorage;
 
@@ -170,7 +171,7 @@ function ApiKeyInput({
 
 function CloudProviderStatus({ label, keyName }: { label: string; keyName: string }) {
   const [hasKey, setHasKey] = useState(false);
-  const desktopKeyStorage = isTauri();
+  const desktopKeyStorage = isTauri() && !isAndroidTauri();
 
   const refresh = useCallback(async () => {
     if (!desktopKeyStorage) {
@@ -287,6 +288,7 @@ const themeOptions: { value: ThemeMode; label: string; icon: typeof Sun }[] = [
 ];
 
 export function SettingsPage() {
+  const androidCompanion = isAndroidTauri();
   const settings = useAppStore((s) => s.settings);
   const timeZones = useMemo(listTimeZones, []);
   const updateSettings = useAppStore((s) => s.updateSettings);
@@ -344,13 +346,14 @@ export function SettingsPage() {
   const [srcMsg, setSrcMsg] = useState('');
 
   useEffect(() => {
+    if (androidCompanion) return;
     getInferenceSource().then((s) => {
       setSrcKind(s.kind);
       if (s.host) setCustomHost(s.host);
       if (s.model) setCustomModel(s.model);
       if (s.engine) setCustomEngine(s.engine);
     }).catch(() => {});
-  }, []);
+  }, [androidCompanion]);
 
   const saveSource = useCallback(async () => {
     try {
@@ -394,14 +397,19 @@ export function SettingsPage() {
   }, [refreshMemoryStatus, settings.apiUrl]);
 
   useEffect(() => {
-    checkHealth().then(setHealthy);
+    let cancelled = false;
+    setHealthy(null);
+    checkHealth().then((ok) => {
+      if (!cancelled) setHealthy(ok);
+    });
     fetchSpeechHealth()
-      .then((h) => setSpeechBackendAvailable(h.available))
-      .catch(() => setSpeechBackendAvailable(false));
+      .then((h) => { if (!cancelled) setSpeechBackendAvailable(h.available); })
+      .catch(() => { if (!cancelled) setSpeechBackendAvailable(false); });
     fetchTtsHealth()
-      .then((h) => setTtsBackend(h))
-      .catch(() => setTtsBackend({ available: false }));
-  }, []);
+      .then((h) => { if (!cancelled) setTtsBackend(h); })
+      .catch(() => { if (!cancelled) setTtsBackend({ available: false }); });
+    return () => { cancelled = true; };
+  }, [settings.apiUrl, settings.apiKey]);
 
   const showSaved = () => {
     setSaved(true);
@@ -554,12 +562,17 @@ export function SettingsPage() {
                 </span>
               </div>
             </SettingRow>
-            <SettingRow label="API URL" description="Set if backend runs on a different port or host">
+            {androidCompanion && (
+              <p className="mb-3 text-xs" style={{ color: 'var(--color-text-secondary)' }}>
+                Android connects to the AI server running on your laptop. Use an HTTPS address or a trusted private VPN; do not send your server key over public, unencrypted Wi-Fi.
+              </p>
+            )}
+            <SettingRow label="API URL" description={androidCompanion ? 'HTTPS address of the laptop API server' : 'Set if backend runs on a different port or host'}>
               <input
                 type="text"
                 value={settings.apiUrl}
                 onChange={(e) => { updateSettings({ apiUrl: e.target.value }); showSaved(); }}
-                placeholder="http://localhost:8000"
+                placeholder={androidCompanion ? 'https://your-laptop.example' : 'http://localhost:8000'}
                 className="text-sm px-3 py-1.5 rounded-lg outline-none w-56"
                 style={{
                   background: 'var(--color-bg-secondary)',
@@ -586,6 +599,7 @@ export function SettingsPage() {
           </Section>
 
           {/* Inference source */}
+          {!androidCompanion && (
           <Section title="Inference source">
             <SettingRow label="Source" description="Where the app runs models. Applies after restart.">
               <select
@@ -636,8 +650,10 @@ export function SettingsPage() {
               </button>
             </SettingRow>
           </Section>
+          )}
 
           {/* Models */}
+          {!androidCompanion && (
           <Section title="Models">
             <SettingRow label="Local models (Ollama)" description="Models available for local inference">
               <OllamaModelList />
@@ -655,8 +671,10 @@ export function SettingsPage() {
               </div>
             </SettingRow>
           </Section>
+          )}
 
           {/* API Keys */}
+          {!androidCompanion && (
           <Section title="API Keys">
             <SettingRow label="OpenAI" description="GPT-4, GPT-3.5, etc.">
               <ApiKeyInput keyName="OPENAI_API_KEY" placeholder="sk-..." />
@@ -674,6 +692,7 @@ export function SettingsPage() {
               <ApiKeyInput keyName="ATLASCLOUD_API_KEY" placeholder="Atlas Cloud API key" />
             </SettingRow>
           </Section>
+          )}
 
           {/* Tools */}
           <Section title="Tools">
