@@ -57,6 +57,67 @@ jobs:
           print("Container runtime smoke checks passed")
           '
 
+      - name: Capture CLI version, serve help, and real startup diagnostics
+        env:
+          IMAGE: openjarvis-validation:${{ github.sha }}
+        run: |
+          docker run --rm --network none \
+            --env OPENAI_API_KEY=sk-render-diagnostic-smoke \
+            --env OPENJARVIS_API_KEY=render-diagnostic-token \
+            --env OPENJARVIS_HOME=/tmp/openjarvis-diagnostic \
+            --entrypoint python "$IMAGE" -c '
+          import os
+          import subprocess
+          import sys
+
+          def show(label, result):
+              print(f"===== {label} =====", flush=True)
+              print("--- stdout ---", flush=True)
+              print(result.stdout or "<empty>", flush=True)
+              print("--- stderr ---", flush=True)
+              print(result.stderr or "<empty>", flush=True)
+              print(f"--- exit code: {result.returncode} ---", flush=True)
+              if result.returncode != 0:
+                  raise SystemExit(result.returncode)
+
+          show("ultron --version", subprocess.run(
+              ["ultron", "--version"], capture_output=True, text=True
+          ))
+          show("ultron serve --help", subprocess.run(
+              ["ultron", "serve", "--help"], capture_output=True, text=True
+          ))
+
+          command = [
+              "ultron", "serve", "--host", "0.0.0.0",
+              "--port", "10000", "--engine", "cloud",
+              "--model", "gpt-4o-mini",
+          ]
+          print("===== actual Render startup command =====", flush=True)
+          print(" ".join(command), flush=True)
+          process = subprocess.Popen(
+              command, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+              text=True, env=os.environ.copy()
+          )
+          try:
+              stdout, stderr = process.communicate(timeout=25)
+              result = subprocess.CompletedProcess(command, process.returncode, stdout, stderr)
+              show("startup process exited within 25 seconds", result)
+          except subprocess.TimeoutExpired:
+              print("Process remained alive for 25 seconds; sending SIGTERM to collect startup logs.", flush=True)
+              process.terminate()
+              try:
+                  stdout, stderr = process.communicate(timeout=8)
+              except subprocess.TimeoutExpired:
+                  process.kill()
+                  stdout, stderr = process.communicate()
+              print("--- stdout ---", flush=True)
+              print(stdout or "<empty>", flush=True)
+              print("--- stderr ---", flush=True)
+              print(stderr or "<empty>", flush=True)
+              print(f"--- exit code after diagnostic shutdown: {process.returncode} ---", flush=True)
+              print("Startup process stayed alive for the diagnostic window; readiness is checked in the following integration step.", flush=True)
+          '
+
       - name: Verify Render cloud engine dependencies
         env:
           IMAGE: openjarvis-validation:${{ github.sha }}
@@ -112,8 +173,6 @@ jobs:
           echo "FastAPI health, authenticated API, and bundled frontend checks passed"
 
   build-gpu-images:
-    # These builds need no GPU. Run them explicitly when changing the GPU
-    # Python/runtime packaging; avoid pulling both large bases on every PR.
     if: github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     timeout-minutes: 55
@@ -138,7 +197,7 @@ jobs:
             --progress=plain --file "$DOCKERFILE" --tag "$IMAGE" -
       - name: Verify the supported Python and installed runtime
         env:
-          IMAGE: openjarvis-validation:${{ matrix.variant }}-${{ github.sha }}
+          IMAGE: openjarvis-validation:${{ github.sha }}
         run: |
           docker run --rm --network none --env NVIDIA_DISABLE_REQUIRE=true "$IMAGE" --version
           docker run --rm --network none --entrypoint python "$IMAGE" -c '
