@@ -46,11 +46,7 @@ class AuthMiddleware(BaseHTTPMiddleware):
         # preflight is identified by both headers required by the CORS protocol.
         if self._is_cors_preflight(request):
             return await call_next(request)
-        if (
-            self._api_key
-            and self._requires_auth(request.url.path)
-            and not self._is_same_origin_browser_request(request)
-        ):
+        if self._api_key and self._requires_auth(request.url.path):
             auth = request.headers.get("Authorization", "")
             if not auth:
                 return JSONResponse(
@@ -65,29 +61,6 @@ class AuthMiddleware(BaseHTTPMiddleware):
                     status_code=401,
                 )
         return await call_next(request)
-
-    @staticmethod
-    def _is_same_origin_browser_request(request: Request) -> bool:
-        """Allow the bundled first-party web UI without shipping the server key.
-
-        This is deliberately limited to browser fetches marked same-origin and
-        whose Origin/Referer matches the request origin. Cross-origin browser
-        requests and non-browser API clients still need the bearer API key.
-        """
-        if request.headers.get("sec-fetch-site", "").lower() != "same-origin":
-            return False
-
-        source = request.headers.get("origin") or request.headers.get("referer")
-        if not source:
-            return False
-
-        from urllib.parse import urlsplit
-
-        parsed = urlsplit(source)
-        return (
-            parsed.scheme.lower() == request.url.scheme.lower()
-            and parsed.netloc.lower() == request.url.netloc.lower()
-        )
 
     @staticmethod
     def _is_cors_preflight(request: Request) -> bool:
