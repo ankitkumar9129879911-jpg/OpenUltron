@@ -149,7 +149,7 @@ jobs:
             -e OPENAI_API_KEY=sk-render-smoke-test \
             -e OPENJARVIS_API_KEY=render-smoke-token \
             -e OPENJARVIS_HOME=/tmp/openjarvis-smoke \
-            "$IMAGE" serve --host 0.0.0.0 --port 10000 --engine cloud --model gpt-4o-mini)"
+            "$IMAGE")"
 
           ready=0
           for attempt in $(seq 1 45); do
