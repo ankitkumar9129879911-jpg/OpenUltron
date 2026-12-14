@@ -81,9 +81,11 @@ RUN groupadd --system --gid 10001 openjarvis && \
 ENV HOME=/home/openjarvis
 USER openjarvis
 
-EXPOSE 8000
+# Render expects web services to bind to port 10000 by default. Keep the
+# container metadata and default server command aligned with that port.
+EXPOSE 10000
 
-# Keep the CLI as the exec-form entrypoint. Docker/Compose/Render command
-# overrides remain normal Ultron subcommands without an intermediate shell.
+# Use the same safe, cloud-only startup command locally and on Render. Deploys
+# no longer need a separate Render Docker Command override.
 ENTRYPOINT ["ultron"]
-CMD ["serve", "--host", "0.0.0.0", "--port", "8000"]
+CMD ["serve", "--host", "0.0.0.0", "--port", "10000", "--engine", "cloud", "--model", "gpt-4o-mini"]
