@@ -148,6 +148,7 @@ jobs:
             -p 127.0.0.1:10000:10000 \
             -e OPENAI_API_KEY=sk-render-smoke-test \
             -e OPENJARVIS_API_KEY=render-smoke-token \
+            -e OPENJARVIS_HOME=/tmp/openjarvis-smoke \
             "$IMAGE" serve --host 0.0.0.0 --port 10000 --engine cloud --model gpt-4o-mini)"
 
           ready=0
@@ -169,7 +170,17 @@ jobs:
           curl --silent --show-error --fail \
             -H "Authorization: Bearer render-smoke-token" \
             http://127.0.0.1:10000/v1/models > "$RUNNER_TEMP/ultron-models.json"
-          grep -q 'gpt-4o-mini' "$RUNNER_TEMP/ultron-models.json"
+          echo "Authenticated /v1/models response:"
+          cat "$RUNNER_TEMP/ultron-models.json"
+          python - "$RUNNER_TEMP/ultron-models.json" <<'PY'
+          import json
+          import sys
+
+          payload = json.load(open(sys.argv[1], encoding="utf-8"))
+          serialized = json.dumps(payload)
+          if "gpt-4o-mini" not in serialized:
+              raise SystemExit("Expected gpt-4o-mini to be present in /v1/models response")
+          PY
           echo "FastAPI health, authenticated API, and bundled frontend checks passed"
 
   build-gpu-images:
