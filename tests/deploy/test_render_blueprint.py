@@ -121,6 +121,20 @@ def test_render_does_not_advertise_an_unconsumed_cors_variable() -> None:
     assert "OPENJARVIS_CORS_ORIGINS" not in _env_vars(_service())
 
 
+def test_render_docker_image_installs_the_cloud_provider_sdk() -> None:
+    dockerfile = DOCKERFILE.read_text(encoding="utf-8")
+
+    # Render explicitly selects the OpenAI cloud engine. The server extra alone
+    # does not install the optional OpenAI SDK, so the image must include the
+    # inference-cloud extra and fail during build if the model cannot be served.
+    export_line = next(
+        line for line in dockerfile.splitlines() if "uv export --frozen" in line
+    )
+    assert "--extra server" in export_line
+    assert "--extra inference-cloud" in export_line
+    assert "engine.can_serve('gpt-4o-mini')" in dockerfile
+
+
 def test_render_public_bind_generates_an_api_key() -> None:
     env = _env_vars(_service())
 

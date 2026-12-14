@@ -57,6 +57,60 @@ jobs:
           print("Container runtime smoke checks passed")
           '
 
+      - name: Verify Render cloud engine dependencies
+        env:
+          IMAGE: openjarvis-validation:${{ github.sha }}
+        run: |
+          docker run --rm --network none --env OPENAI_API_KEY=sk-render-image-smoke --entrypoint python "$IMAGE" -c '
+          from ultron.engine.cloud import CloudEngine
+          engine = CloudEngine()
+          assert engine.health(), "Cloud engine did not initialize"
+          assert engine.can_serve("gpt-4o-mini"), "Configured Render model is unavailable"
+          print("Render cloud engine smoke checks passed")
+          '
+
+      - name: Smoke-test FastAPI and bundled frontend together
+        env:
+          IMAGE: openjarvis-validation:${{ github.sha }}
+        run: |
+          set -eu
+          container_id=""
+          cleanup() {
+            if [ -n "$container_id" ]; then
+              docker logs "$container_id" || true
+              docker rm -f "$container_id" >/dev/null 2>&1 || true
+            fi
+          }
+          trap cleanup EXIT
+
+          container_id="$(docker run -d --rm \
+            -p 127.0.0.1:10000:10000 \
+            -e OPENAI_API_KEY=sk-render-smoke-test \
+            -e OPENJARVIS_API_KEY=render-smoke-token \
+            "$IMAGE" serve --host 0.0.0.0 --port 10000 --engine cloud --model gpt-4o-mini)"
+
+          ready=0
+          for attempt in $(seq 1 45); do
+            if curl --silent --show-error --fail http://127.0.0.1:10000/health > "$RUNNER_TEMP/ultron-health.json"; then
+              ready=1
+              break
+            fi
+            running="$(docker inspect --format '{{.State.Running}}' "$container_id" 2>/dev/null || printf 'stopped')"
+            if [ "$running" != "true" ]; then
+              echo "Ultron container exited before /health became ready"
+              exit 1
+            fi
+            sleep 2
+          done
+
+          test "$ready" -eq 1
+          curl --silent --show-error --fail http://127.0.0.1:10000/ | grep -q 'id="root"'
+          curl --silent --show-error --fail \
+            -H "Authorization: Bearer render-smoke-token" \
+            http://127.0.0.1:10000/v1/models > "$RUNNER_TEMP/ultron-models.json"
+          grep -q 'gpt-4o-mini' "$RUNNER_TEMP/ultron-models.json"
+          echo "FastAPI health, authenticated API, and bundled frontend checks passed"
+
   build-gpu-images:
     # These builds need no GPU. Run them explicitly when changing the GPU
     # Python/runtime packaging; avoid pulling both large bases on every PR.

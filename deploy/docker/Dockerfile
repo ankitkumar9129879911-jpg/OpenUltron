@@ -38,7 +38,7 @@ WORKDIR /app
 # only application code changes.
 COPY pyproject.toml uv.lock README.md ./
 RUN pip install --no-cache-dir uv && \
-    uv export --frozen --no-dev --extra server --no-emit-project > requirements.txt && \
+    uv export --frozen --no-dev --extra server --extra inference-cloud --no-emit-project > requirements.txt && \
     uv pip install --system --no-deps -r requirements.txt && \
     uv pip install --system --no-deps "maturin>=1.12.6,<2"
 
@@ -55,6 +55,7 @@ COPY --from=frontend /src/ultron/server/static src/ultron/server/static/
 
 # Install the project itself without re-resolving dependencies.
 RUN uv pip install --system --no-deps . && \
+    OPENAI_API_KEY=sk-openjarvis-image-smoke python3 -c "from ultron.engine.cloud import CloudEngine; engine = CloudEngine(); assert engine.can_serve('gpt-4o-mini'), 'OpenAI cloud SDK is not available in the image'; print('cloud engine ok')" && \
     maturin build --release \
         --manifest-path rust/crates/ultron-python/Cargo.toml \
         --interpreter python3 \
@@ -69,8 +70,6 @@ FROM python:3.12.16-slim-bookworm@sha256:935c3c5b12357a7e10caa9c1e6ca5692344d97c
 
 COPY --from=builder /usr/local /usr/local
 COPY --from=builder /app /app
-COPY deploy/docker/entrypoint.sh /usr/local/bin/openjarvis-entrypoint
-RUN chmod 0755 /usr/local/bin/openjarvis-entrypoint
 WORKDIR /app
 
 # Run as an unprivileged user — the server needs no root privileges, so dropping
@@ -84,8 +83,7 @@ USER openjarvis
 
 EXPOSE 8000
 
-# Keep `ultron` as the image entrypoint so Docker and Compose command overrides
-# remain subcommands (for example, `docker run IMAGE serve ...`). Platforms
-# such as Render replace CMD while preserving this entrypoint.
-ENTRYPOINT ["/usr/local/bin/openjarvis-entrypoint"]
+# Keep the CLI as the exec-form entrypoint. Docker/Compose/Render command
+# overrides remain normal Ultron subcommands without an intermediate shell.
+ENTRYPOINT ["ultron"]
 CMD ["serve", "--host", "0.0.0.0", "--port", "8000"]
