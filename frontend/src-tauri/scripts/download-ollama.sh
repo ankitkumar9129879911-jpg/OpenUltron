@@ -124,7 +124,16 @@ case "$ARCHIVE_TYPE" in
         fi
         ;;
     zip)
-        unzip -q "$ARCHIVE_FILE" -d "$OLLAMA_TMP_DIR"
+        # Python is already available in the desktop build toolchain and its
+        # zipfile module avoids relying on an optional unzip executable on
+        # Windows ARM Git Bash runners.
+        python - "$ARCHIVE_FILE" "$OLLAMA_TMP_DIR" <<'PY'
+import sys
+import zipfile
+
+with zipfile.ZipFile(sys.argv[1]) as archive:
+    archive.extractall(sys.argv[2])
+PY
         ;;
 esac
 
