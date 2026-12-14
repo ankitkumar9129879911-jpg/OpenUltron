@@ -61,6 +61,36 @@ class TestAuthMiddleware:
         )
         assert resp.status_code == 200
 
+    def test_accepts_same_origin_browser_get_without_exposing_api_key(self, client):
+        resp = client.get(
+            "/v1/models",
+            headers={
+                "Sec-Fetch-Site": "same-origin",
+                "Referer": "http://testserver/",
+            },
+        )
+        assert resp.status_code == 200
+
+    def test_accepts_same_origin_browser_post_without_exposing_api_key(self, client):
+        resp = client.post(
+            "/v1/chat",
+            headers={
+                "Sec-Fetch-Site": "same-origin",
+                "Origin": "http://testserver",
+            },
+        )
+        assert resp.status_code == 404  # auth passed; route is intentionally absent
+
+    def test_rejects_cross_origin_browser_request_without_api_key(self, client):
+        resp = client.get(
+            "/v1/models",
+            headers={
+                "Sec-Fetch-Site": "cross-site",
+                "Origin": "https://attacker.example",
+            },
+        )
+        assert resp.status_code == 401
+
     def test_health_exempt(self, client):
         resp = client.get("/health")
         assert resp.status_code == 200
