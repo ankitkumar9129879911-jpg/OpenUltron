@@ -1583,6 +1583,22 @@ class TestModelsEndpoint:
         assert len(data["data"]) == 1
         assert data["data"][0]["id"] == "test-model"
 
+    def test_configured_direct_cloud_model_is_listed_when_engine_has_no_local_models(self):
+        """The companion picker must see the server's configured cloud model."""
+        engine = _make_engine()
+        engine.list_models.return_value = []
+        app = create_app(engine, "gpt-4o-mini", config=_test_config())
+
+        with patch(
+            "ultron.server.cloud_router.list_local_models",
+            new_callable=AsyncMock,
+            return_value=[],
+        ):
+            resp = TestClient(app).get("/v1/models")
+
+        assert resp.status_code == 200
+        assert [item["id"] for item in resp.json()["data"]] == ["gpt-4o-mini"]
+
     def test_model_object_format(self, client):
         resp = client.get("/v1/models")
         data = resp.json()
